@@ -2,7 +2,7 @@
 
 **Sujet B : Prédire la disponibilité d'une borne de recharge pour véhicules électriques**
 
-> Trinôme — Projet Processus Décisionnel BigData — Décembre 2026
+> **Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef — Décembre 2026
 
 ---
 

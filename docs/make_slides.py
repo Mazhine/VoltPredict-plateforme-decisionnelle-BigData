@@ -175,6 +175,8 @@ def main() -> int:
         text = handle.read()
 
     prs = Presentation()
+    prs.core_properties.author = "Mazine CHATER — G1 IADATA — EMSI Moulay Youssef"
+    prs.core_properties.title = "VoltPredict — Support de soutenance"
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H
 

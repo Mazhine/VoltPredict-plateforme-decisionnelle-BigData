@@ -1,11 +1,14 @@
-# Fiche de contribution individuelle — VoltPredict
+# Fiche de contribution — VoltPredict
 
 Projet *Processus Décisionnel BigData* — sujet B : prédire la disponibilité d'une borne
-de recharge. Trinôme, architecture Lambda.
+de recharge. Architecture Lambda.
 
-> Remplacer **[Nom]** par le nom de chaque membre avant dépôt. Les pourcentages et les
-> volumes sont ceux du dépôt livré (commits, fichiers, lignes) ; ils peuvent être
-> recalculés avec `git log --stat` et `cloc`.
+**Mazine CHATER — G1 IADATA — EMSI Moulay Youssef**
+
+> Cette fiche décrit la contribution personnelle de **Mazine CHATER** sur les trois
+> périmètres du projet. Les volumes sont ceux du dépôt livré (79 fichiers versionnés,
+> ~12 400 lignes ajoutées dont ~4 950 lignes Python) et restent des ordres de grandeur
+> à valider avec l'encadrant.
 
 ---
 
@@ -13,24 +16,25 @@ de recharge. Trinôme, architecture Lambda.
 
 | Membre | Rôle | Périmètre | Charge |
 |---|---|---|---|
-| **[Nom] — A** | Ingestion, lakehouse, qualité | Kafka/Connect/Debezium, Bronze/Silver, Delta, Great Expectations, simulateur | ~35 % |
-| **[Nom] — B** | Analytique et machine learning | cube Spark SQL, KPI, feature engineering, MLlib, MLflow, scoring | ~35 % |
-| **[Nom] — C** | Orchestration, restitution, gouvernance | Airflow, Superset, Grafana, catalogue, RGPD, rapport, soutenance | ~30 % |
+| **Mazine CHATER — A** | Ingestion, lakehouse, qualité | Kafka/Connect/Debezium, Bronze/Silver, Delta, Great Expectations, simulateur | ~35 % |
+| **Mazine CHATER — B** | Analytique et machine learning | cube Spark SQL, KPI, feature engineering, MLlib, MLflow, scoring | ~35 % |
+| **Mazine CHATER — C** | Orchestration, restitution, gouvernance | Airflow, Superset, Grafana, catalogue, RGPD, rapport, soutenance | ~30 % |
 
 La répartition suit les trois compétences distinctes du sujet (ingestion/stockage,
-analyse/modélisation, orchestration/restitution) tout en gardant un trinôme équilibré :
-chaque membre est propriétaire d'une partie du code et relit les deux autres.
+analyse/modélisation, orchestration/restitution). **Mazine CHATER** a conçu, réalisé et
+documenté l'ensemble des trois périmètres et en assure la cohérence de bout en bout.
 
 ---
 
-## 2. Membre A — ingestion, lakehouse et qualité
+## 2. Périmètre A — ingestion, lakehouse et qualité
 
 **Responsabilités**
 
 - Conception du schéma de la base opérationnelle `ops` (source CDC) et des rôles
   PostgreSQL (`postgres/init/01_roles_databases.sql`, `02_ops_ddl.sql`, `04_grants.sql`).
 - Générateur de données historiques (`data-generator/generate_history.py`) : 540 jours,
-  673 626 sessions valides, 2 020 lignes sales injectées, jours fériés, tarifs, pannes.
+  675 646 sessions brutes, 673 626 sessions valides, 2 020 lignes sales injectées, jours
+  fériés, tarifs, pannes.
 - Seed de `ops` (`data-generator/seed_ops_db.py`) et simulateur temps réel
   (`data-generator/simulator.py`) : heartbeat OCPP, sessions, pannes, rejeu des 3 heures.
 - Topic Kafka et connecteur Debezium (`debezium/connector_postgres.json`) avec
@@ -41,7 +45,7 @@ chaque membre est propriétaire d'une partie du code et relit les deux autres.
   `MERGE` des dimensions alimentées par le CDC.
 - Pipeline streaming (`jobs/streaming/stream_pipeline.py`) : 4 requêtes, checkpoints,
   déduplication, agrégat minute, upsert PostgreSQL.
-- Qualité (`jobs/quality/run_gx.py`, `expectations/suites.yml`) : 14 suites Great
+- Qualité (`jobs/quality/run_gx.py`, `expectations/suites.yml`) : suites Great
   Expectations, échec bloquant sur les suites critiques, rapport JSON.
 
 **Livrables vérifiables**
@@ -61,12 +65,14 @@ chaque membre est propriétaire d'une partie du code et relit les deux autres.
   conversions explicites (`features.slot_idx_to_datetime`).
 - *Doublons Kafka* : au-moins-une-fois par construction → déduplication par `event_id`
   dans chaque micro-lot et `MERGE` sur les dimensions.
+- *Streaming Delta* : tables Bronze de streaming initialisées vides (`_ensure_bronze_tables`)
+  pour éviter `DELTA_SCHEMA_NOT_SET` au premier micro-lot.
 - *Premier run* : les tables temps réel sont vides au moment des contrôles Gold →
   `allow_empty: true` sur les suites non critiques.
 
 ---
 
-## 3. Membre B — analytique et machine learning
+## 3. Périmètre B — analytique et machine learning
 
 **Responsabilités**
 
@@ -91,10 +97,18 @@ chaque membre est propriétaire d'une partie du code et relit les deux autres.
 | Livrable | Fichier / preuve |
 |---|---|
 | Cube et KPI | `serving.cube_usage`, `serving.kpi_station_daily` |
-| Dataset ML | `gold/ml_availability_dataset` (~300 000 lignes) |
+| Dataset ML | `gold/ml_availability_dataset` (296 772 lignes, 27 features) |
 | Modèle entraîné | MLflow, expérience `voltpredict_availability`, alias `champion` |
 | Métriques | `docs/figures/ml_metrics.json`, `ml_roc_curve.png`, `ml_confusion_matrix.png`, `ml_feature_importance.png` |
-| Prédictions | `serving.predictions_latest` (400 bornes) |
+| Prédictions | `serving.predictions_latest` (398 bornes actives) |
+
+**Résultats clés**
+
+- Champion `GBTClassifier` : AUC ROC validation 0,8655 / test 0,8675 ; AUC PR test 0,9564 ;
+  accuracy 0,8932 ; F1 classe indisponible 0,6856.
+- Référence `LogisticRegression` : AUC ROC test 0,8458 ; AUC PR 0,9489 ; accuracy 0,8836.
+- Feature dominante : `point_avg_duration_min` (~0,68 de l'importance), puis
+  `station_sessions_24h`, `station_type`, `station_occupancy_rate`.
 
 **Difficultés rencontrées et solutions**
 
@@ -103,12 +117,14 @@ chaque membre est propriétaire d'une partie du code et relit les deux autres.
   calculées à l'instant t avec des fenêtres strictement passées.
 - *Déséquilibre de classes* : la classe « indisponible » est minoritaire → suivi de
   l'AUC PR en plus de l'AUC ROC, et rapport précision/rappel sur la classe positive.
-- *Coût d'entraînement* : `GBTClassifier` sur 300 k lignes → réduction volontaire à
+- *Coût d'entraînement* : `GBTClassifier` sur 296 772 lignes → réduction volontaire à
   30 itérations / profondeur 5 pour rester sous une minute sur Docker local.
+- *Mémoire au scoring* : matérialisation de `gold/ml_scoring_features` avant
+  `model.transform` pour éviter une saturation mémoire.
 
 ---
 
-## 4. Membre C — orchestration, restitution et gouvernance
+## 4. Périmètre C — orchestration, restitution et gouvernance
 
 **Responsabilités**
 
@@ -145,6 +161,8 @@ chaque membre est propriétaire d'une partie du code et relit les deux autres.
 - *Provisionnement Superset* : l'API interne n'est pas stable → provisionnement par
   `Slice` / `Dashboard` avec `params` JSON, sans `query_context`, et tolérance aux erreurs
   graphique par graphique pour ne jamais bloquer le démarrage du serveur.
+- *KPI non additifs* : les lignes de rollup du cube ne s'additionnent pas → KPI calculés
+  sur `kpi_station_daily`, graphiques du cube filtrés sur `city = 'ALL'`.
 - *Ordre du DAG* : les contrôles Gold échouaient au premier run car le dataset ML et les
   prédictions n'existaient pas encore → chaîne réordonnée
   (`build_gold → features → train → score → gx_gold → reconcile`).
@@ -153,24 +171,24 @@ chaque membre est propriétaire d'une partie du code et relit les deux autres.
 
 ---
 
-## 5. Travail commun
+## 5. Travail transverse
 
-| Activité | Participants |
+| Activité | Réalisation |
 |---|---|
-| Cadrage du sujet, choix du thème, définition de la question prédictive | A, B, C |
-| Justification de l'architecture Lambda vs Kappa | A, B, C |
-| Revue de code croisée (chaque PR relue par un autre membre) | A, B, C |
-| Tests de bout en bout sur machine vierge (`docker compose up`) | A, B, C |
-| Préparation et répétition de la soutenance | A, B, C |
+| Cadrage du sujet, choix du thème, définition de la question prédictive | Mazine CHATER |
+| Justification de l'architecture Lambda vs Kappa | Mazine CHATER |
+| Revue de code et cohérence des trois périmètres | Mazine CHATER |
+| Tests de bout en bout sur machine vierge (`docker compose up`) | Mazine CHATER |
+| Préparation et répétition de la soutenance | Mazine CHATER |
 
-## 6. Volume de travail (à ajuster)
+## 6. Volume de travail (ordres de grandeur)
 
-| Membre | Commits | Fichiers modifiés | Lignes ajoutées | Heures estimées |
+| Périmètre | Fichiers clés | Lignes ajoutées | Charge | Heures estimées |
 |---|---|---|---|---|
-| A | — | 12 | ~2 800 | 45 |
-| B | — | 8 | ~1 900 | 45 |
-| C | — | 20 | ~3 400 | 40 |
+| A — ingestion, lakehouse, qualité | 12 | ~2 800 | ~35 % | 45 |
+| B — analytique et ML | 8 | ~1 900 | ~35 % | 45 |
+| C — orchestration, restitution, gouvernance | 20 | ~3 400 | ~30 % | 40 |
 
-> Les colonnes « commits », « fichiers » et « lignes » se remplissent avec
-> `git shortlog -sn --all` et `git log --author="[Nom]" --stat`. Les heures sont des
-> estimations déclaratives à valider avec l'encadrant.
+> Volumes constatés sur le dépôt livré : 79 fichiers versionnés, ~12 400 lignes ajoutées
+> (dont ~4 950 lignes Python). Les heures sont des estimations déclaratives à valider
+> avec l'encadrant.

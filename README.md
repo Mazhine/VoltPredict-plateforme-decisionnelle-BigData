@@ -1,12 +1,14 @@
 # VoltPredict — Prédire la disponibilité d'une borne de recharge
 
+**Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef
+
 Plateforme décisionnelle de bout en bout (ingestion, lakehouse médaillon, qualité, ML,
 orchestration, restitution, gouvernance) construite autour d'une question métier simple :
 
 > **« Cette borne sera-t-elle disponible pour un conducteur dans 30 minutes ? »**
 
 Projet *Processus Décisionnel BigData* — sujet B (bornes de recharge pour véhicules
-électriques). Trinôme, architecture **Lambda**, exécution 100 % locale via Docker Compose.
+électriques). Architecture **Lambda**, exécution 100 % locale via Docker Compose.
 
 ---
 

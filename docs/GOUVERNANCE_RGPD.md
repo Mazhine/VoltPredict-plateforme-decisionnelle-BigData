@@ -1,5 +1,7 @@
 # Gouvernance des données et conformité RGPD — VoltPredict
 
+**Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef
+
 Ce document décrit la politique de gouvernance appliquée à la plateforme VoltPredict :
 catalogue de métadonnées, lignage, classification, politique de rétention, matrice
 d'accès, registre des traitements et analyse d'impact au regard du RGPD. Les déclarations

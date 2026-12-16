@@ -2,7 +2,9 @@
 
 **Prédire la disponibilité d'une borne de recharge pour véhicules électriques**
 
-Projet *Processus Décisionnel BigData* — sujet B — trinôme — décembre 2026
+**Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef
+
+Projet *Processus Décisionnel BigData* — sujet B — décembre 2026
 
 ---
 
@@ -56,8 +58,8 @@ conséquences sont mesurables : abandons de charge, files d'attente, revenu non 
 interventions subies au lieu d'être planifiées.
 
 Le problème posé est donc **décisionnel** : il faut transformer un flux d'événements
-techniques et un historique de sessions en une **probabilité de disponibilité à court
-terme, par borne**, dans un délai compatible avec la décision (« partir maintenant ou
+techniques et un historique de sessions en une **probabilité de disponibilité à court**
+**terme, par borne**, dans un délai compatible avec la décision (« partir maintenant ou
 attendre »). Cela impose une plateforme capable d'ingérer en continu, de conserver
 l'historique, de contrôler la qualité, d'entraîner un modèle et de restituer le résultat
 à deux populations différentes : l'exploitation et le conducteur.
@@ -487,8 +489,8 @@ confusion, courbe ROC, importance des features.
   « indisponible » par rapport à la régression logistique, pour un temps
   d'entraînement de 14 s : le compromis est favorable.
 - La matrice de confusion (validation) se lit : 5 437 vrais négatifs, 3 109 faux
-  positifs, 1 886 faux négatifs, 33 978 vrais positifs. Le modèle **rate environ 36 %
-  des indisponibilités** : c'est le point faible assumé, cohérent avec un problème
+  positifs, 1 886 faux négatifs, 33 978 vrais positifs. Le modèle **rate environ 36 %**
+  **des indisponibilités** : c'est le point faible assumé, cohérent avec un problème
   déséquilibré (80 % de disponibilité) et un horizon de 30 minutes.
 - Les features les plus contributives sont **`point_avg_duration_min`** (profil
   historique de la borne), **`station_sessions_24h`**, **`station_type`** et
@@ -571,7 +573,7 @@ les données existent.
 
 Deux outils, deux usages — c'est un choix, pas un doublon :
 
-| | Superset | Grafana |
+| Critère | Superset | Grafana |
 |---|---|---|
 | Données | batch (18 mois, agrégats) | temps réel (minutes) |
 | Latence attendue | seconde à la demande | rafraîchissement 30 s |

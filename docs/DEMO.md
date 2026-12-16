@@ -1,5 +1,7 @@
 # Scénario de démonstration — VoltPredict
 
+**Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef
+
 Objectif : montrer en **10 à 12 minutes** que la plateforme est complète, que les données
 circulent du terrain jusqu'au dashboard, que le modèle est réellement entraîné et que la
 gouvernance est opérationnelle.
@@ -9,7 +11,7 @@ Préparation : `docker compose up -d` doit être terminé, le bootstrap exécut�
 
 ```bash
 docker compose ps                       # 10 services longs "running"/"healthy" (+ 2 one-shot termines)
-curl -s http://localhost:8083/connectors/voltpredict-ops-connector/status
+curl -s http://localhost:8083/connectors/voltpredict-ops-cdc/status
 ```
 
 ---

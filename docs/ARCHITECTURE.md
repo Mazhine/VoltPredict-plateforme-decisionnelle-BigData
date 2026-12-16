@@ -1,5 +1,7 @@
 # Architecture VoltPredict
 
+**Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef
+
 Document de référence : choix d'architecture, description des couches, flux de données,
 garanties de traitement et arbitrages. Les diagrammes sont générés par
 `docs/figures/make_architecture.py` (`python docs/figures/make_architecture.py`).
@@ -34,8 +36,8 @@ unique (12 services, dont 2 one-shot). Trois plans :
 | Coût d'exploitation local | Deux chemins mais un seul code Spark | Un seul code mais un état distribué permanent |
 | Confiance dans les chiffres | **Réconciliation horaire batch/speed** sur 3 h | Pas de contre-vérification indépendante |
 
-Le point décisif est le dernier : l'architecture Lambda fournit **deux mesures
-indépendantes** de la même réalité (les sessions des 3 dernières heures), ce qui permet
+Le point décisif est le dernier : l'architecture Lambda fournit **deux mesures**
+**indépendantes** de la même réalité (les sessions des 3 dernières heures), ce qui permet
 de publier un écart et un statut (`OK`, `WARN`, `ALERT`) dans `serving.reconciliation`.
 En Kappa, il n'existe qu'un seul chemin : une dérive silencieuse n'est détectable que
 par des tests, pas par comparaison.

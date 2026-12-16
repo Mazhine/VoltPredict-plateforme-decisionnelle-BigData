@@ -5,13 +5,11 @@ est généré depuis ce plan par `docs/make_slides.py`.
 
 ---
 
-## Slide 1 — Titre
+## Slide 1 — VoltPredict : prédire la disponibilité des bornes
 
-**VoltPredict**
-*Prédire la disponibilité d'une borne de recharge pour véhicules électriques*
-
+- *Prédire la disponibilité d'une borne de recharge pour véhicules électriques*
 - Projet Processus Décisionnel BigData — sujet B
-- Trinôme : **[Nom A]**, **[Nom B]**, **[Nom C]**
+- **Mazine CHATER** — G1 IADATA — EMSI Moulay Youssef
 - Architecture **Lambda** · 12 services Docker · données 18 mois + temps réel
 
 > *Notes : annoncer le fil rouge — « une question simple, une plateforme complète :

@@ -35,6 +35,8 @@ DOCUMENTS = [
     ("FICHE_CONTRIBUTION.md", "VoltPredict — Fiche de contribution individuelle"),
     ("GOUVERNANCE_RGPD.md", "VoltPredict — Gouvernance des données et RGPD"),
     ("DEMO.md", "VoltPredict — Scénario de démonstration"),
+    ("ARCHITECTURE.md", "VoltPredict — Architecture"),
+    ("CATALOG.md", "VoltPredict — Catalogue de données"),
 ]
 
 INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)")
@@ -47,17 +49,19 @@ def add_inline(paragraph, text: str) -> None:
         if not token:
             continue
         if token.startswith("**") and token.endswith("**") and len(token) > 4:
-            run = paragraph.add_run(token[2:-2])
+            # Un `code` peut etre imbrique dans du gras : on retire les backticks
+            # pour ne jamais les afficher dans le document final.
+            run = paragraph.add_run(token[2:-2].replace("`", ""))
             run.bold = True
         elif token.startswith("`") and token.endswith("`") and len(token) > 2:
             run = paragraph.add_run(token[1:-1])
             run.font.name = "Consolas"
             run.font.size = Pt(9)
         elif token.startswith("*") and token.endswith("*") and len(token) > 2:
-            run = paragraph.add_run(token[1:-1])
+            run = paragraph.add_run(token[1:-1].replace("`", ""))
             run.italic = True
         else:
-            paragraph.add_run(token)
+            paragraph.add_run(token.replace("`", ""))
 
 
 def shade(cell, hex_color: str) -> None:
@@ -79,7 +83,8 @@ def add_table(doc, rows: list[list[str]]) -> None:
         cell = table.rows[0].cells[index]
         cell.text = ""
         paragraph = cell.paragraphs[0]
-        add_inline(paragraph, f"**{value}**")
+        if value:
+            add_inline(paragraph, value if "**" in value else f"**{value}**")
         paragraph.paragraph_format.space_after = Pt(0)
         paragraph.paragraph_format.line_spacing = 1.0
         for run in paragraph.runs:
@@ -168,7 +173,7 @@ def convert(md_name: str, docx_name: str, title: str) -> str:
     doc = Document()
     setup_styles(doc)
     doc.core_properties.title = title
-    doc.core_properties.author = "Trinôme VoltPredict"
+    doc.core_properties.author = "Mazine CHATER — G1 IADATA — EMSI Moulay Youssef"
 
     index = 0
     first_heading_seen = False
@@ -231,20 +236,26 @@ def convert(md_name: str, docx_name: str, title: str) -> str:
                 add_inline(paragraph, text)
                 paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
             else:
-                doc.add_heading(re.sub(r"\*\*|\*", "", text), level=min(level - 1, 3))
+                doc.add_heading(re.sub(r"\*\*|\*|`", "", text), level=min(level - 1, 3))
                 first_heading_seen = True
             index += 1
             continue
 
         # --- citations / notes --------------------------------------------
         if stripped.startswith(">"):
+            # Une citation peut etre repliee sur plusieurs lignes : on la recolle
+            # avant de parser le markdown inline, sinon **gras** et `code` restent bruts.
+            parts = []
+            while index < len(lines) and lines[index].strip().startswith(">"):
+                parts.append(lines[index].strip().lstrip("> ").strip())
+                index += 1
             paragraph = doc.add_paragraph()
             paragraph.paragraph_format.left_indent = Cm(0.6)
-            run = paragraph.add_run(stripped.lstrip("> ").strip())
-            run.italic = True
-            run.font.size = Pt(6.5) if _COMPACT else Pt(9.5)
-            run.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
-            index += 1
+            add_inline(paragraph, " ".join(part for part in parts if part))
+            for run in paragraph.runs:
+                run.italic = True
+                run.font.size = Pt(6.5) if _COMPACT else Pt(9.5)
+                run.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
             continue
 
         # --- listes --------------------------------------------------------
