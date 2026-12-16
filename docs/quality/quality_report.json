@@ -1,0 +1,65 @@
+{
+  "run_ts": "2026-12-16T11:58:10",
+  "engine": "great_expectations 0.18.22 / SparkDF",
+  "suites": [
+    {
+      "suite_name": "gold_fact_sessions_dq",
+      "table": "gold.fact_sessions",
+      "success": true,
+      "expectations": 8,
+      "succeeded": 8,
+      "failed": 0,
+      "success_rate": 1.0,
+      "failed_expectations": []
+    },
+    {
+      "suite_name": "gold_cube_usage_dq",
+      "table": "gold.cube_usage",
+      "success": true,
+      "expectations": 9,
+      "succeeded": 9,
+      "failed": 0,
+      "success_rate": 1.0,
+      "failed_expectations": []
+    },
+    {
+      "suite_name": "gold_kpi_station_daily_dq",
+      "table": "gold.kpi_station_daily",
+      "success": true,
+      "expectations": 5,
+      "succeeded": 5,
+      "failed": 0,
+      "success_rate": 1.0,
+      "failed_expectations": []
+    },
+    {
+      "suite_name": "gold_ml_availability_dataset_dq",
+      "table": "gold.ml_availability_dataset",
+      "success": true,
+      "expectations": 8,
+      "succeeded": 8,
+      "failed": 0,
+      "success_rate": 1.0,
+      "failed_expectations": []
+    },
+    {
+      "suite_name": "gold_predictions_latest_dq",
+      "table": "gold.predictions_latest",
+      "success": true,
+      "expectations": 6,
+      "succeeded": 6,
+      "failed": 0,
+      "success_rate": 1.0,
+      "failed_expectations": []
+    }
+  ],
+  "summary": {
+    "suites": 5,
+    "suites_failed": 0,
+    "expectations": 36,
+    "expectations_failed": 0,
+    "critical_failures": [],
+    "success_rate": 1.0,
+    "duration_seconds": 26.0
+  }
+}

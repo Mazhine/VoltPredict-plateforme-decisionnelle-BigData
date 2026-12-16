@@ -1,0 +1,266 @@
+# Suites Great Expectations VoltPredict (executant SparkDF, GX 0.18.22)
+# Chaque suite cible une table Delta du lakehouse, a l'entree de Silver, a la
+# sortie de Gold ou sur les tables temps reel. `critical: true` -> un echec
+# fait echouer le job (exit 1) et donc la tache Airflow.
+suites:
+  - suite_name: silver_sessions_history_dq
+    layer: silver
+    key: sessions_history
+    layer_dir: silver
+    critical: true
+    description: "Sessions historiques nettoyees (Silver)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 400000, max_value: 900000}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: session_id}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: session_id}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: charge_point_id}
+      - type: expect_column_values_to_match_regex
+        kwargs: {column: charge_point_id, regex: '^CP-\d{4}$'}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: subscriber_key}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: start_ts}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: end_ts}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: duration_min, min_value: 1, max_value: 1440, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: energy_kwh, min_value: 0.01, max_value: 400, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: cost_eur, min_value: 0, max_value: 2000, mostly: 1.0}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: status, value_set: [COMPLETED, INTERRUPTED]}
+      - type: expect_column_mean_to_be_between
+        kwargs: {column: energy_kwh, min_value: 5, max_value: 40}
+
+  - suite_name: silver_fault_intervals_dq
+    layer: silver
+    key: fault_intervals
+    layer_dir: silver
+    critical: true
+    description: "Intervalles de panne des bornes (Silver)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 50, max_value: 2000}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: fault_id}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: fault_id}
+      - type: expect_column_values_to_match_regex
+        kwargs: {column: charge_point_id, regex: '^CP-\d{4}$'}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: severity, value_set: [LOW, MEDIUM, HIGH]}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: fault_end_ts}
+
+  - suite_name: silver_dim_stations_dq
+    layer: silver
+    key: dim_stations
+    layer_dir: silver
+    critical: true
+    description: "Dimension stations (Silver)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 100, max_value: 100}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: station_id}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: name}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: city}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: station_type, value_set: [urban, retail, parking, highway, workplace]}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: latitude, min_value: 41.0, max_value: 52.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: longitude, min_value: -5.5, max_value: 10.0}
+
+  - suite_name: silver_dim_charge_points_dq
+    layer: silver
+    key: dim_charge_points
+    layer_dir: silver
+    critical: true
+    description: "Dimension bornes (Silver, alimentee batch + CDC)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 395, max_value: 410}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: charge_point_id}
+      - type: expect_column_values_to_match_regex
+        kwargs: {column: charge_point_id, regex: '^CP-\d{4}$'}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: station_id}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: power_kw, value_set: [7.4, 11.0, 22.0, 50.0, 150.0]}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: status, value_set: [AVAILABLE, CHARGING, FAULTED, MAINTENANCE, OFFLINE]}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: connector_type, value_set: [Type2, CCS, CHAdeMO]}
+
+  - suite_name: silver_dim_tariffs_dq
+    layer: silver
+    key: dim_tariffs
+    layer_dir: silver
+    critical: true
+    description: "Grille tarifaire (Silver)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 4, max_value: 8}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: tariff_id}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: power_class, value_set: [SLOW, SEMI, FAST, HPC]}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: price_per_kwh, min_value: 0.1, max_value: 1.5}
+
+  - suite_name: silver_charger_status_events_dq
+    layer: silver
+    key: charger_status_events
+    layer_dir: silver
+    critical: false
+    allow_empty: true
+    description: "Evenements OCPP de statut des bornes (Silver temps reel)"
+    expectations:
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: event_id}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: event_id}
+      - type: expect_column_values_to_match_regex
+        kwargs: {column: charge_point_id, regex: '^CP-\d{4}$'}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: status, value_set: [AVAILABLE, CHARGING, FAULTED, MAINTENANCE, OFFLINE]}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: event_ts}
+
+  - suite_name: silver_session_events_dq
+    layer: silver
+    key: session_events
+    layer_dir: silver
+    critical: false
+    allow_empty: true
+    description: "Evenements de session de recharge (Silver temps reel)"
+    expectations:
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: event_id}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: event_type, value_set: [SESSION_STARTED, SESSION_ENDED, SESSION_METER_UPDATED]}
+      - type: expect_column_values_to_match_regex
+        kwargs: {column: charge_point_id, regex: '^CP-\d{4}$'}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: event_ts}
+
+  - suite_name: gold_fact_sessions_dq
+    layer: gold
+    key: fact_sessions
+    layer_dir: gold
+    critical: true
+    description: "Fait des sessions terminees (Gold)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 400000, max_value: 900000}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: session_id}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: station_id}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: city}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: power_class, value_set: [SLOW, SEMI, FAST, HPC]}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: time_band, value_set: [NUIT, MATIN, JOURNEE, SOIR, SOIREE]}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: revenue_eur, min_value: 0, max_value: 2000, mostly: 1.0}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: energy_kwh}
+
+  - suite_name: gold_cube_usage_dq
+    layer: gold
+    key: cube_usage
+    layer_dir: gold
+    critical: true
+    description: "Cube analytique des usages (Gold, Spark SQL GROUPING SETS)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 500, max_value: 60000}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: city}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: station_id}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: power_class}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: time_band}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: day_type}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: sessions, min_value: 1, max_value: 1000000, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: energy_kwh, min_value: 0, max_value: 5000000, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: revenue_eur, min_value: 0, max_value: 10000000, mostly: 1.0}
+
+  - suite_name: gold_kpi_station_daily_dq
+    layer: gold
+    key: kpi_station_daily
+    layer_dir: gold
+    critical: true
+    description: "KPI quotidiens par station (Gold)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 10000, max_value: 100000}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: utilization_rate, min_value: 0, max_value: 1, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: availability_rate, min_value: 0, max_value: 1, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: fault_minutes, min_value: 0, mostly: 1.0}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: station_name}
+
+  - suite_name: gold_ml_availability_dataset_dq
+    layer: gold
+    key: ml_availability_dataset
+    layer_dir: gold
+    critical: true
+    description: "Dataset de features ML labelise (disponible a t+30 min)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 120000, max_value: 400000}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: label_available}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: label_available, value_set: [0.0, 1.0]}
+      - type: expect_column_mean_to_be_between
+        kwargs: {column: label_available, min_value: 0.55, max_value: 0.98}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: occupied_now, value_set: [0.0, 1.0]}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: hour_sin, min_value: -1.0, max_value: 1.0, mostly: 1.0}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: sessions_last_24h, min_value: 0, mostly: 1.0}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: power_kw}
+
+  - suite_name: gold_predictions_latest_dq
+    layer: gold
+    key: predictions_latest
+    layer_dir: gold
+    critical: true
+    description: "Dernieres predictions de disponibilite (Gold / serving)"
+    expectations:
+      - type: expect_table_row_count_to_be_between
+        kwargs: {min_value: 385, max_value: 405}
+      - type: expect_column_values_to_be_unique
+        kwargs: {column: charge_point_id}
+      - type: expect_column_values_to_be_between
+        kwargs: {column: prob_available, min_value: 0.0, max_value: 1.0, mostly: 1.0}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: risk_level}
+      - type: expect_column_values_to_be_in_set
+        kwargs: {column: risk_level, value_set: [LOW, MEDIUM, HIGH]}
+      - type: expect_column_values_to_not_be_null
+        kwargs: {column: model_version}

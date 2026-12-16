@@ -1,0 +1,161 @@
+# Gouvernance VoltPredict : retention, matrice d'acces, registre RGPD et lineage.
+# Ces declarations sont chargees dans le schema PostgreSQL `governance` et
+# reprises dans docs/CATALOG.md et docs/GOUVERNANCE_RGPD.md.
+
+retention:
+  - dataset: ops.subscribers
+    category: Donnees d'identite des abonnes (source operationnelle)
+    retention_period: 36 mois apres la derniere session
+    legal_basis: Execution du contrat (art. 6.1.b RGPD)
+    action: Purge / anonymisation (subscriber_key conserve, identite supprimee)
+  - dataset: ops.charge_points, ops.stations, ops.tariffs, ops.maintenance_orders
+    category: Referentiels techniques et contrats de maintenance
+    retention_period: 5 ans (prescription contractuelle)
+    legal_basis: Interet legitime / obligation contractuelle
+    action: Archivage puis suppression
+  - dataset: ops.subscribers (identites) - acces lakehouse
+    category: Identites abonnes
+    retention_period: Jamais ingere dans le lakehouse
+    legal_basis: Minimisation (art. 5.1.c RGPD)
+    action: Seule la cle pseudonymisee subscriber_key circule dans Bronze/Silver/Gold
+  - dataset: lakehouse bronze.* et silver.sessions_history / fact_sessions
+    category: Donnees de session pseudonymisees
+    retention_period: 36 mois (historique 18 mois + marge)
+    legal_basis: Interet legitime (analytique d'usage et prevision de disponibilite)
+    action: Purge des partitions anciennes (VACUUM Delta / rétention partition)
+  - dataset: lakehouse silver.*events* / bronze.events_raw / cdc_raw
+    category: Evenements temps reel
+    retention_period: 90 jours
+    legal_basis: Interet legitime (supervision du reseau)
+    action: Purge des partitions Delta apres 90 jours
+  - dataset: lakehouse gold.ml_availability_dataset
+    category: Dataset d'entrainement agrege (sans identifiant abonne)
+    retention_period: 12 mois (regenere a chaque entrainement)
+    legal_basis: Interet legitime (ML)
+    action: Ecrasement a chaque run
+  - dataset: lakehouse gold.predictions_latest / serving.predictions_latest
+    category: Predictions operationnelles
+    retention_period: Ecrase a chaque scoring (historique dans MLflow)
+    legal_basis: Interet legitime (exploitation)
+    action: Remplacement complet
+  - dataset: serving.pipeline_health, quality_results, model_metrics, reconciliation
+    category: Metadonnees techniques et journaux
+    retention_period: 12 mois
+    legal_basis: Interet legitime (securite et observabilite)
+    action: Purge mensuelle
+  - dataset: MLflow (runs, artefacts, registre de modeles)
+    category: Metadonnees de modeles et artefacts
+    retention_period: 12 mois (versions du registre conservees)
+    legal_basis: Interet legitime (MLOps / tracabilite)
+    action: Purge des runs anciens, conservation du champion
+
+access_matrix:
+  - {role_name: "data_engineer (role A)", dataset: "lakehouse Bronze/Silver/Gold + Postgres serving/ops", access_level: "Lecture/Ecriture (admin technique)", justification: "Developpement et exploitation des pipelines d'ingestion et du lakehouse"}
+  - {role_name: "data_analyst / metier (role B)", dataset: "serving.cube_usage, kpi_station_daily, station_hourly_usage, dim_*", access_level: "Lecture (via Superset)", justification: "Analyse des usages, pilotage des KPI"}
+  - {role_name: "data_scientist (role B)", dataset: "gold.ml_availability_dataset, predictions_latest, MLflow", access_level: "Lecture/Ecriture", justification: "Feature engineering, entrainement, scoring"}
+  - {role_name: "orchestrateur / gouvernance (role C)", dataset: "Airflow, Superset, Grafana, governance.*", access_level: "Administration", justification: "Orchestration, tableaux de bord, catalogue et conformite"}
+  - {role_name: "superset_ro", dataset: "serving.*, governance.*", access_level: "SELECT uniquement", justification: "Compte de service lecture seule pour la BI (principe du moindre privilege)"}
+  - {role_name: "grafana_ro", dataset: "serving.*, governance.*", access_level: "SELECT uniquement", justification: "Compte de service lecture seule pour le monitoring temps reel"}
+  - {role_name: "dpo / referent RGPD", dataset: "governance.rgpd_register, catalog_tables, catalog_columns, access_matrix, retention_policy", access_level: "Lecture", justification: "Tenue du registre des traitements et controle de conformite (pas d'acces aux donnees brutes)"}
+  - {role_name: "abonne (personne concernee)", dataset: "ops.subscribers (donnees le concernant)", access_level: "Droit d'acces, de rectification, d'effacement", justification: "Droits RGPD (art. 15 a 17) exerces via le service client"}
+
+rgpd_register:
+  - id: RGPD-01
+    processing: "Gestion des sessions de recharge et facturation"
+    purpose: "Enregistrer les sessions, calculer l'energie et le cout, facturer l'abonne"
+    data_categories: "Identite (nom, email), immatriculation, cle abonne pseudonymisee, donnees de session (horodatage, energie, cout)"
+    data_subjects: "Abonnes du service de recharge (25 000 comptes fictifs)"
+    legal_basis: "Execution du contrat (art. 6.1.b RGPD)"
+    recipients: "Service client, comptabilite, sous-traitant paiement"
+    retention: "36 mois apres la derniere session"
+    measures: "Chiffrement au repos, acces nominatif, journalisation des acces, base ops separee du lakehouse"
+  - id: RGPD-02
+    processing: "Supervision temps reel du reseau de bornes"
+    purpose: "Suivre l'etat des bornes (disponible, en charge, en panne), declencher la maintenance"
+    data_categories: "Identifiant de borne, statut OCPP, puissance, horodatage, identifiant technique de session"
+    data_subjects: "Aucune personne physique identifiee (donnees techniques)"
+    legal_basis: "Interet legitime - exploitation du service (art. 6.1.f)"
+    recipients: "Equipe exploitation, prestataires de maintenance"
+    retention: "90 jours pour les evenements detailes, etat courant ecrase"
+    measures: "Pas d'identite abonne dans les flux OCPP, acces restreint"
+  - id: RGPD-03
+    processing: "Analytique d'usage et prediction de disponibilite (VoltPredict)"
+    purpose: "Produire les KPI d'utilisation, entrainer un modele de prevision de disponibilite a 30 min"
+    data_categories: "Cle abonne pseudonymisee (sub_xxxx), donnees de session, features agregees par borne/station"
+    data_subjects: "Abonnes (via cle pseudonymisee), stations et bornes"
+    legal_basis: "Interet legitime - amelioration du service et information des usagers (art. 6.1.f)"
+    recipients: "Equipes analytics, direction des operations ; aucun transfert hors UE"
+    retention: "36 mois (sessions), 12 mois (dataset ML), predictions ecrasees"
+    measures: "Pseudonymisation irreversible sans ops.subscribers, minimisation (pas d'email/nom/plaque dans le lakehouse), pas de decision individuelle automatisee"
+  - id: RGPD-04
+    processing: "Gestion de la relation abonne"
+    purpose: "Identifier l'abonne, le contacter, gerer ses droits"
+    data_categories: "Nom, email, plaque d'immatriculation, cle subscriber_key"
+    data_subjects: "Abonnes"
+    legal_basis: "Execution du contrat, obligations legales"
+    recipients: "Service client uniquement"
+    retention: "36 mois apres la derniere session"
+    measures: "Table isolee dans ops, aucun acces Superset/Grafana, acces via role applicatif uniquement"
+  - id: RGPD-05
+    processing: "Journalisation, qualite et observabilite de la plateforme"
+    purpose: "Garantir la fiabilite, la tracabilite et la securite du pipeline"
+    data_categories: "Metadonnees techniques (composant, table, volumes, latence, erreurs), pas de donnees personnelles"
+    data_subjects: "Aucune personne physique"
+    legal_basis: "Interet legitime - securite et integrite du SI (art. 6.1.f)"
+    recipients: "Equipes techniques"
+    retention: "12 mois"
+    measures: "Acces restreint, pas de contenu metier dans les journaux"
+
+# Graphe de lineage (aretes source -> cible, processus)
+lineage:
+  - [sessions_history.csv, bronze.sessions_batch_raw, "ingest_to_bronze.py"]
+  - [fault_intervals.csv, bronze.faults_batch_raw, "ingest_to_bronze.py"]
+  - [stations.csv, bronze.stations_batch_raw, "ingest_to_bronze.py"]
+  - [charge_points.csv, bronze.charge_points_batch_raw, "ingest_to_bronze.py"]
+  - [tariffs.csv, bronze.tariffs_batch_raw, "ingest_to_bronze.py"]
+  - [holidays.csv, bronze.holidays_batch_raw, "ingest_to_bronze.py"]
+  - [bronze.sessions_batch_raw, silver.sessions_history, "build_silver.py"]
+  - [bronze.sessions_batch_raw, silver.quarantine_sessions_history, "build_silver.py (rejets)"]
+  - [bronze.faults_batch_raw, silver.fault_intervals, "build_silver.py"]
+  - [bronze.stations_batch_raw, silver.dim_stations, "build_silver.py (MERGE)"]
+  - [bronze.charge_points_batch_raw, silver.dim_charge_points, "build_silver.py (MERGE)"]
+  - [bronze.tariffs_batch_raw, silver.dim_tariffs, "build_silver.py (MERGE)"]
+  - [bronze.holidays_batch_raw, silver.holidays, "build_silver.py"]
+  - [ops.charge_points, ops.public.charge_points, "Debezium (WAL logique)"]
+  - [ops.tariffs, ops.public.tariffs, "Debezium (WAL logique)"]
+  - [ops.maintenance_orders, ops.public.maintenance_orders, "Debezium (WAL logique)"]
+  - [ops.public.charge_points, bronze.cdc_raw, "stream_pipeline.py (Kafka -> Bronze)"]
+  - [ops.public.tariffs, bronze.cdc_raw, "stream_pipeline.py (Kafka -> Bronze)"]
+  - [ops.public.maintenance_orders, bronze.cdc_raw, "stream_pipeline.py (Kafka -> Bronze)"]
+  - [bronze.cdc_raw, silver.dim_charge_points, "stream_pipeline.py (MERGE CDC)"]
+  - [bronze.cdc_raw, silver.dim_tariffs, "stream_pipeline.py (MERGE CDC)"]
+  - [bronze.cdc_raw, silver.maintenance_orders, "stream_pipeline.py (MERGE CDC)"]
+  - [ev.charger_status, bronze.events_raw, "stream_pipeline.py (Kafka -> Bronze)"]
+  - [ev.session_events, bronze.events_raw, "stream_pipeline.py (Kafka -> Bronze)"]
+  - [bronze.events_raw, silver.charger_status_events, "stream_pipeline.py (Silver)"]
+  - [bronze.events_raw, silver.session_events, "stream_pipeline.py (Silver)"]
+  - [bronze.events_raw, gold.charger_status_current, "stream_pipeline.py (MERGE Gold)"]
+  - [bronze.events_raw, gold.realtime_kpi_minute, "stream_pipeline.py (MERGE Gold)"]
+  - [gold.charger_status_current, serving.realtime_charger_status, "stream_pipeline.py (JDBC upsert)"]
+  - [gold.realtime_kpi_minute, serving.realtime_kpi_minute, "stream_pipeline.py (JDBC upsert)"]
+  - [silver.sessions_history, gold.fact_sessions, "build_gold.py"]
+  - [silver.dim_stations, gold.dim_charge_point, "build_gold.py"]
+  - [silver.dim_charge_points, gold.dim_charge_point, "build_gold.py"]
+  - [gold.dim_charge_point, gold.fact_sessions, "build_gold.py"]
+  - [gold.fact_sessions, gold.station_hourly_usage, "build_gold.py"]
+  - [gold.fact_sessions, gold.kpi_station_daily, "build_gold.py"]
+  - [silver.fault_intervals, gold.kpi_station_daily, "build_gold.py"]
+  - [gold.fact_sessions, gold.cube_usage, "build_gold.py (Spark SQL GROUPING SETS)"]
+  - [silver.sessions_history, gold.ml_availability_dataset, "features.py / build_features.py"]
+  - [gold.dim_charge_point, gold.ml_availability_dataset, "features.py / build_features.py"]
+  - [silver.fault_intervals, gold.ml_availability_dataset, "features.py / build_features.py"]
+  - [silver.holidays, gold.ml_availability_dataset, "features.py / build_features.py"]
+  - [gold.ml_availability_dataset, mlflow.voltpredict_availability, "train.py (Spark MLlib + MLflow)"]
+  - [mlflow.voltpredict_availability, gold.predictions_latest, "score.py (alias champion)"]
+  - [gold.predictions_latest, serving.predictions_latest, "score.py (export JDBC)"]
+  - [gold.fact_sessions, gold.reconciliation_hourly, "reconcile.py"]
+  - [gold.realtime_kpi_minute, gold.reconciliation_hourly, "reconcile.py"]
+  - [gold.reconciliation_hourly, serving.reconciliation, "reconcile.py (export JDBC)"]
+  - [gold.cube_usage, serving.cube_usage, "export_serving.py"]
+  - [gold.kpi_station_daily, serving.kpi_station_daily, "export_serving.py"]
+  - [gold.station_hourly_usage, serving.station_hourly_usage, "export_serving.py"]

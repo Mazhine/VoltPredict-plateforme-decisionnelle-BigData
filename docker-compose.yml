@@ -1,0 +1,386 @@
+name: voltpredict
+
+x-stack-image: &stack-image
+  image: voltpredict/stack:latest
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+
+x-stack-env: &stack-env
+  TZ: Europe/Paris
+  PYTHONUNBUFFERED: "1"
+  PYTHONPATH: /opt/voltpredict
+  PROJECT_ROOT: /opt/voltpredict
+  DATA_DIR: /opt/voltpredict/data/batch
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: voltpredict
+  POSTGRES_PASSWORD: voltpredict
+  OPS_DB: ops
+  SERVING_DB: serving
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_ROOT_USER: minio
+  MINIO_ROOT_PASSWORD: minio123
+  LAKEHOUSE_ROOT: s3a://lakehouse
+  KAFKA_BOOTSTRAP: kafka:29092
+  CONNECT_URL: http://kafka-connect:8083
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MLFLOW_EXPERIMENT: voltpredict_availability
+  MLFLOW_MODEL_NAME: voltpredict_availability
+  MLFLOW_MODEL_ALIAS: champion
+  AWS_ACCESS_KEY_ID: minio
+  AWS_SECRET_ACCESS_KEY: minio123
+  MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+  HISTORY_DAYS: "540"
+  RECON_OVERLAP_HOURS: "3"
+  ML_TRAIN_DAYS: "150"
+  ML_SAMPLE_PCT: "14"
+  SIM_SPEED_FACTOR: "60"
+  SIM_HEARTBEAT_MINUTES: "15"
+  SPARK_EXTRA_JARS_DIR: /opt/spark-jars
+
+services:
+  # -------------------------------------------------------------------------
+  # Donnees : PostgreSQL (ops + serving + metadonnees) et MinIO (lakehouse S3)
+  # -------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: voltpredict-postgres
+    environment:
+      POSTGRES_USER: voltpredict
+      POSTGRES_PASSWORD: voltpredict
+      POSTGRES_DB: postgres
+      TZ: Europe/Paris
+      PGTZ: Europe/Paris
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - timezone=Europe/Paris
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voltpredict -d serving"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    container_name: voltpredict-minio
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio123
+      MINIO_ACCESS_KEY: minio
+      MINIO_SECRET_KEY: minio123
+      MINIO_DEFAULT_BUCKETS: lakehouse,mlflow
+      TZ: Europe/Paris
+    command: ["minio", "server", "/data", "--console-address", ":9001"]
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 768m
+
+  # L'image MinIO tourne en UID 1001 : le volume nomme est cree par Docker en
+  # root, il faut donc en ajuster le proprietaire une seule fois avant le
+  # premier demarrage (sinon "access denied" sur /data/.minio.sys).
+  minio-init:
+    image: alpine:3.20
+    container_name: voltpredict-minio-init
+    user: "0:0"
+    command: ["sh", "-c", "chown -R 1001:1001 /data"]
+    volumes:
+      - minio_data:/data
+    restart: "no"
+    mem_limit: 64m
+
+  # -------------------------------------------------------------------------
+  # Ingestion temps reel : Kafka KRaft + Kafka Connect / Debezium
+  # -------------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: voltpredict-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      TZ: Europe/Paris
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+    mem_limit: 1500m
+
+  kafka-connect:
+    image: debezium/connect:2.5.4.Final
+    container_name: voltpredict-connect
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: voltpredict-connect
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      TZ: Europe/Paris
+    ports:
+      - "8083:8083"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/connectors || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    mem_limit: 1500m
+
+  # -------------------------------------------------------------------------
+  # MLOps : MLflow (tracking + registry + artefacts S3)
+  # -------------------------------------------------------------------------
+  mlflow:
+    <<: *stack-image
+    container_name: voltpredict-mlflow
+    user: "0:0"
+    environment:
+      <<: *stack-env
+    entrypoint: ["/opt/venv-jobs/bin/mlflow", "server"]
+    command:
+      - --host=0.0.0.0
+      - --port=5000
+      - --backend-store-uri=postgresql://voltpredict:voltpredict@postgres:5432/mlflow
+      - --artifacts-destination=s3://mlflow/
+      - --serve-artifacts
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5000/health || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    mem_limit: 1g
+
+  # -------------------------------------------------------------------------
+  # Orchestration : Airflow (LocalExecutor, scheduler + webserver)
+  # -------------------------------------------------------------------------
+  airflow:
+    <<: *stack-image
+    container_name: voltpredict-airflow
+    user: "0:0"
+    environment:
+      <<: *stack-env
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/voltpredict/airflow/dags
+      AIRFLOW__CORE__PARALLELISM: "4"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "4"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Paris
+      AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://voltpredict:voltpredict@postgres:5432/airflow
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+      AIRFLOW__WEBSERVER__SECRET_KEY: voltpredict_airflow_secret_2026
+      AIRFLOW__LOGGING__BASE_LOG_FOLDER: /opt/airflow/logs
+      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "10"
+      AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "10"
+      AIRFLOW_USER: admin
+      AIRFLOW_PASSWORD: admin
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+      SPARK_DRIVER_MEMORY: 3g
+      SPARK_MASTER: local[3]
+    volumes:
+      - ./:/opt/voltpredict
+      - airflow_logs:/opt/airflow/logs
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    command: ["bash", "/opt/voltpredict/scripts/airflow_start.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 40
+    mem_limit: 5g
+
+  # -------------------------------------------------------------------------
+  # Bootstrap (one-shot) : generation donnees, seed ops, topics, Debezium,
+  # declenche le DAG Airflow initial et attend la fin.
+  # -------------------------------------------------------------------------
+  bootstrap:
+    <<: *stack-image
+    container_name: voltpredict-bootstrap
+    user: "0:0"
+    environment:
+      <<: *stack-env
+      BOOTSTRAP_TRIGGER_DAG: "true"
+      BOOTSTRAP_WAIT_DAG: "true"
+      FORCE_REGENERATE: "false"
+      AIRFLOW_URL: http://airflow:8080
+      AIRFLOW_USER: admin
+      AIRFLOW_PASSWORD: admin
+    volumes:
+      - ./:/opt/voltpredict
+      - airflow_logs:/opt/airflow/logs
+    entrypoint: ["/opt/venv-jobs/bin/python", "/opt/voltpredict/bootstrap/bootstrap.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-connect:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      airflow:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 2g
+
+  # -------------------------------------------------------------------------
+  # Temps reel : pipeline Spark Structured Streaming
+  #   Kafka -> Bronze -> Silver -> Gold -> PostgreSQL serving
+  # -------------------------------------------------------------------------
+  streaming:
+    <<: *stack-image
+    container_name: voltpredict-streaming
+    user: "0:0"
+    environment:
+      <<: *stack-env
+      SPARK_DRIVER_MEMORY: 2g
+      SPARK_MASTER: local[3]
+    volumes:
+      - ./:/opt/voltpredict
+    entrypoint: ["/opt/venv-jobs/bin/python", "/opt/voltpredict/jobs/streaming/stream_pipeline.py"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 4g
+
+  # -------------------------------------------------------------------------
+  # Simulateur de terrain : bornes OCPP + sessions + pannes (Kafka + ops CDC)
+  # -------------------------------------------------------------------------
+  simulator:
+    <<: *stack-image
+    container_name: voltpredict-simulator
+    user: "0:0"
+    environment:
+      <<: *stack-env
+    volumes:
+      - ./:/opt/voltpredict
+    entrypoint: ["/opt/venv-jobs/bin/python", "/opt/voltpredict/data-generator/simulator.py"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 1g
+
+  # -------------------------------------------------------------------------
+  # Restitution : Superset (dashboard metier) et Grafana (temps reel)
+  # -------------------------------------------------------------------------
+  superset:
+    image: apache/superset:3.1.3
+    container_name: voltpredict-superset
+    user: "0:0"
+    environment:
+      TZ: Europe/Paris
+      SUPERSET_CONFIG_PATH: /opt/voltpredict/superset/superset_config.py
+      SUPERSET_SECRET_KEY: voltpredict_secret_key_2026
+      SUPERSET_METADATA_URI: postgresql+psycopg2://voltpredict:voltpredict@postgres:5432/superset
+      SUPERSET_ADMIN_USER: admin
+      SUPERSET_ADMIN_PASSWORD: admin
+      PYTHONPATH: /opt/voltpredict
+    volumes:
+      - ./:/opt/voltpredict
+    ports:
+      - "8088:8088"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    command: ["bash", "/opt/voltpredict/scripts/superset_start.sh"]
+    mem_limit: 2500m
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: voltpredict-grafana
+    environment:
+      TZ: Europe/Paris
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/voltpredict_realtime.json
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
+    mem_limit: 512m
+
+volumes:
+  pg_data:
+  minio_data:
+  kafka_data:
+  airflow_logs:

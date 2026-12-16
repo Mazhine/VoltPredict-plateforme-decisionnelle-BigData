@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Donnees generees (le script de generation est versionne)
+data/batch/*
+!data/batch/.gitkeep
+data/replay/*
+!data/replay/.gitkeep
+lakehouse/
+mlruns/
+mlartifacts/
+
+# Great Expectations ephemeral context
+great_expectations/
+gx_context/
+
+# Divers
+.DS_Store
+*.log
+.env
+docs/rendu/*.tmp

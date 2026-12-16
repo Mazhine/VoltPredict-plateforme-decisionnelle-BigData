@@ -1,0 +1,413 @@
+# Catalogue de donnees VoltPredict (source declarative du catalogue de metadonnees)
+# - storage: delta (lakehouse MinIO) ou postgres (base serving)
+# - columns: description metier optionnelle (les colonnes non decrites sont
+#   completees automatiquement depuis le schema physique)
+tables:
+  # ------------------------------- BRONZE ----------------------------------
+  - name: bronze.sessions_batch_raw
+    layer: bronze
+    storage: delta
+    path: bronze/sessions_batch_raw
+    owner: Data Engineering (A)
+    description: "Export brut des sessions de recharge (CSV, 18 mois) - aucune transformation metier"
+    classification: Interne
+    retention: P1 - 36 mois
+    columns:
+      session_id: "Identifiant de session (source CRM/OCPP)"
+      subscriber_key: "Cle pseudonymisee de l'abonne (sub_xxxx)"
+      start_ts: "Horodatage de debut (texte brut)"
+      end_ts: "Horodatage de fin (texte brut)"
+  - name: bronze.faults_batch_raw
+    layer: bronze
+    storage: delta
+    path: bronze/faults_batch_raw
+    owner: Data Engineering (A)
+    description: "Historique brut des pannes/indisponibilites des bornes"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: bronze.stations_batch_raw
+    layer: bronze
+    storage: delta
+    path: bronze/stations_batch_raw
+    owner: Data Engineering (A)
+    description: "Referentiel brut des 100 stations de recharge"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: bronze.charge_points_batch_raw
+    layer: bronze
+    storage: delta
+    path: bronze/charge_points_batch_raw
+    owner: Data Engineering (A)
+    description: "Referentiel brut des 400 bornes de recharge"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: bronze.tariffs_batch_raw
+    layer: bronze
+    storage: delta
+    path: bronze/tariffs_batch_raw
+    owner: Data Engineering (A)
+    description: "Grille tarifaire brute (par classe de puissance)"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: bronze.holidays_batch_raw
+    layer: bronze
+    storage: delta
+    path: bronze/holidays_batch_raw
+    owner: Data Engineering (A)
+    description: "Calendrier brut des jours feries"
+    classification: Public
+    retention: P1 - 36 mois
+  - name: bronze.events_raw
+    layer: bronze
+    storage: delta
+    path: bronze/events_raw
+    owner: Data Engineering (A)
+    description: "Flux Kafka ev.* brut (statuts OCPP, evenements de session) - temps reel"
+    classification: Interne
+    retention: P2 - 90 jours
+    columns:
+      kafka_topic: "Topic Kafka d'origine"
+      kafka_partition: "Partition Kafka"
+      kafka_offset: "Offset Kafka (unicite du message)"
+      raw_value: "Charge utile JSON brute"
+      ingested_at: "Horodatage d'ingestion Bronze"
+  - name: bronze.cdc_raw
+    layer: bronze
+    storage: delta
+    path: bronze/cdc_raw
+    owner: Data Engineering (A)
+    description: "Flux CDC Debezium brut (ops.charge_points, ops.tariffs, ops.maintenance_orders)"
+    classification: Interne
+    retention: P2 - 90 jours
+    columns:
+      kafka_topic: "Topic CDC d'origine"
+      raw_value: "Evenement Debezium JSON (apres SMT unwrap)"
+
+  # ------------------------------- SILVER ----------------------------------
+  - name: silver.sessions_history
+    layer: silver
+    storage: delta
+    path: silver/sessions_history
+    owner: Data Engineering (A)
+    description: "Sessions de recharge nettoyees, typees et dedupliquees (point d'entree du controle Great Expectations)"
+    classification: Donnees personnelles pseudonymisees
+    retention: P1 - 36 mois
+    columns:
+      session_id: "Identifiant unique de session"
+      charge_point_id: "Borne concernee (CP-xxxx)"
+      subscriber_key: "Cle pseudonymisee de l'abonne (sub_xxxxxxxxxxxx)"
+      start_ts: "Debut de la session"
+      end_ts: "Fin de la session"
+      duration_min: "Duree en minutes"
+      energy_kwh: "Energie delivree (kWh)"
+      cost_eur: "Montant facture (EUR)"
+      tariff_id: "Tarif applique"
+      status: "COMPLETED ou INTERRUPTED"
+  - name: silver.fault_intervals
+    layer: silver
+    storage: delta
+    path: silver/fault_intervals
+    owner: Data Engineering (A)
+    description: "Intervalles de panne valides (borne, debut, fin, type, severite)"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: silver.dim_stations
+    layer: silver
+    storage: delta
+    path: silver/dim_stations
+    owner: Data Engineering (A)
+    description: "Dimension stations (100) - batch consolide"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: silver.dim_charge_points
+    layer: silver
+    storage: delta
+    path: silver/dim_charge_points
+    owner: Data Engineering (A)
+    description: "Dimension bornes (400) - batch + upserts CDC Debezium en temps reel"
+    classification: Interne
+    retention: P1 - 36 mois
+    columns:
+      status: "Dernier statut connu (AVAILABLE, CHARGING, FAULTED, ...)"
+      is_active: "Borne en service"
+  - name: silver.dim_tariffs
+    layer: silver
+    storage: delta
+    path: silver/dim_tariffs
+    owner: Data Engineering (A)
+    description: "Grille tarifaire - batch + upserts CDC Debezium"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: silver.holidays
+    layer: silver
+    storage: delta
+    path: silver/holidays
+    owner: Data Engineering (A)
+    description: "Jours feries (calendrier de features)"
+    classification: Public
+    retention: P1 - 36 mois
+  - name: silver.maintenance_orders
+    layer: silver
+    storage: delta
+    path: silver/maintenance_orders
+    owner: Data Engineering (A)
+    description: "Ordres de maintenance des bornes - alimente par CDC Debezium"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: silver.charger_status_events
+    layer: silver
+    storage: delta
+    path: silver/charger_status_events
+    owner: Data Engineering (A)
+    description: "Evenements de statut OCPP valides (flux temps reel, dedupliques par event_id)"
+    classification: Interne
+    retention: P2 - 90 jours
+  - name: silver.session_events
+    layer: silver
+    storage: delta
+    path: silver/session_events
+    owner: Data Engineering (A)
+    description: "Evenements de session valides (debut, metering, fin) - flux temps reel"
+    classification: Donnees personnelles pseudonymisees
+    retention: P2 - 90 jours
+    columns:
+      subscriber_key: "Cle pseudonymisee de l'abonne"
+  - name: silver.quarantine_sessions_history
+    layer: silver
+    storage: delta
+    path: silver/quarantine_sessions_history
+    owner: Data Engineering (A)
+    description: "Sessions rejetees (raison de rejet tracee) - isolation des donnees invalides"
+    classification: Donnees personnelles pseudonymisees
+    retention: P3 - 90 jours
+    columns:
+      _reject_reason: "Motif de mise en quarantaine"
+      subscriber_key: "Cle pseudonymisee de l'abonne"
+  - name: silver.quarantine_charger_status_events
+    layer: silver
+    storage: delta
+    path: silver/quarantine_charger_status_events
+    owner: Data Engineering (A)
+    description: "Evenements de statut invalides (quarantaine temps reel)"
+    classification: Interne
+    retention: P3 - 90 jours
+  - name: silver.quarantine_session_events
+    layer: silver
+    storage: delta
+    path: silver/quarantine_session_events
+    owner: Data Engineering (A)
+    description: "Evenements de session invalides (quarantaine temps reel)"
+    classification: Interne
+    retention: P3 - 90 jours
+
+  # -------------------------------- GOLD -----------------------------------
+  - name: gold.dim_charge_point
+    layer: gold
+    storage: delta
+    path: gold/dim_charge_point
+    owner: Data Analytics / ML (B)
+    description: "Dimension denormalisee borne + station + classe de puissance"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: gold.fact_sessions
+    layer: gold
+    storage: delta
+    path: gold/fact_sessions
+    owner: Data Analytics / ML (B)
+    description: "Fait : une ligne par session terminee, enrichie (station, ville, classe, tranche horaire)"
+    classification: Donnees personnelles pseudonymisees
+    retention: P1 - 36 mois
+    columns:
+      session_id: "Cle du fait"
+      subscriber_key: "Cle pseudonymisee de l'abonne"
+      revenue_eur: "Revenu de la session (EUR)"
+      time_band: "NUIT / MATIN / JOURNEE / SOIR / SOIREE"
+      day_type: "Semaine / Weekend"
+  - name: gold.station_hourly_usage
+    layer: gold
+    storage: delta
+    path: gold/station_hourly_usage
+    owner: Data Analytics / ML (B)
+    description: "Occupation horaire par station (taux d'occupation = slots occupes / capacite)"
+    classification: Interne
+    retention: P1 - 36 mois
+  - name: gold.kpi_station_daily
+    layer: gold
+    storage: delta
+    path: gold/kpi_station_daily
+    owner: Data Analytics / ML (B)
+    description: "KPI quotidiens par station : sessions, energie, revenu, taux d'utilisation et de disponibilite"
+    classification: Interne
+    retention: P1 - 36 mois
+    columns:
+      utilization_rate: "Temps occupe / capacite (minutes bornes x 1440)"
+      availability_rate: "1 - (temps occupe + temps de panne) / capacite"
+      fault_minutes: "Minutes de panne cumulees sur la journee"
+  - name: gold.cube_usage
+    layer: gold
+    storage: delta
+    path: gold/cube_usage
+    owner: Data Analytics / ML (B)
+    description: "Cube analytique multi-dimensions (Spark SQL GROUPING SETS) : ville, station, puissance, tranche horaire, type de jour"
+    classification: Interne
+    retention: P1 - 36 mois
+    columns:
+      city: "Ville ou 'ALL' (total)"
+      station_id: "Station ou 'ALL'"
+      power_class: "SLOW / SEMI / FAST / HPC ou 'ALL'"
+      time_band: "Tranche horaire ou 'ALL'"
+      day_type: "Semaine / Weekend ou 'ALL'"
+  - name: gold.ml_availability_dataset
+    layer: gold
+    storage: delta
+    path: gold/ml_availability_dataset
+    owner: Data Science (B)
+    description: "Dataset d'entrainement : disponibilite d'une borne au creneau t+30 min (features calculees a t, sans fuite)"
+    classification: Interne (agrege, sans identifiant abonne)
+    retention: P4 - 12 mois (regenere)
+    columns:
+      label_available: "Cible : 1 si la borne est disponible a t+30 min"
+      occupied_now: "Borne occupee au creneau t"
+      occupied_next: "Borne occupee au creneau t+1 (utilise pour la cible uniquement)"
+      faulted_next: "Borne en panne au creneau t+1 (utilise pour la cible uniquement)"
+  - name: gold.predictions_latest
+    layer: gold
+    storage: delta
+    path: gold/predictions_latest
+    owner: Data Science (B)
+    description: "Dernieres predictions de disponibilite par borne (modele champion, alias MLflow 'champion')"
+    classification: Interne
+    retention: P5 - ecrase a chaque scoring
+    columns:
+      prob_available: "Probabilite estimee d'etre disponible a t+30 min"
+      risk_level: "HIGH (<0.50) / MEDIUM (0.50-0.75) / LOW (>=0.75)"
+  - name: gold.reconciliation_hourly
+    layer: gold
+    storage: delta
+    path: gold/reconciliation_hourly
+    owner: Data Engineering (A) / Orchestration (C)
+    description: "Reconciliation Lambda batch vs speed par heure (sessions, energie, ecart %, statut)"
+    classification: Interne
+    retention: P4 - 12 mois
+  - name: gold.charger_status_current
+    layer: gold
+    storage: delta
+    path: gold/charger_status_current
+    owner: Data Engineering (A)
+    description: "Dernier etat connu de chaque borne (etat temps reel consolide)"
+    classification: Interne
+    retention: P5 - ecrase en continu
+  - name: gold.realtime_kpi_minute
+    layer: gold
+    storage: delta
+    path: gold/realtime_kpi_minute
+    owner: Data Engineering (A)
+    description: "Metriques temps reel par minute (evenements, sessions, energie) - chemin speed"
+    classification: Interne
+    retention: P2 - 90 jours
+
+  # ------------------------- SERVING (PostgreSQL) --------------------------
+  - name: serving.dim_station
+    layer: serving
+    storage: postgres
+    pg_table: serving.dim_station
+    owner: Data Analytics (B) / Restitution (C)
+    description: "Dimension station exposee a Superset (lecture seule)"
+    classification: Interne
+    retention: P5 - ecrase (batch)
+  - name: serving.dim_charge_point
+    layer: serving
+    storage: postgres
+    pg_table: serving.dim_charge_point
+    owner: Data Analytics (B) / Restitution (C)
+    description: "Dimension borne exposee a Superset (mise a jour batch + CDC)"
+    classification: Interne
+    retention: P5 - ecrase (batch)
+  - name: serving.dim_tariff
+    layer: serving
+    storage: postgres
+    pg_table: serving.dim_tariff
+    owner: Data Analytics (B) / Restitution (C)
+    description: "Grille tarifaire exposee a Superset"
+    classification: Interne
+    retention: P5 - ecrase (batch)
+  - name: serving.cube_usage
+    layer: serving
+    storage: postgres
+    pg_table: serving.cube_usage
+    owner: Data Analytics (B) / Restitution (C)
+    description: "Cube analytique expose a Superset (source des graphiques metier)"
+    classification: Interne
+    retention: P5 - ecrase (batch)
+  - name: serving.kpi_station_daily
+    layer: serving
+    storage: postgres
+    pg_table: serving.kpi_station_daily
+    owner: Data Analytics (B) / Restitution (C)
+    description: "KPI quotidiens par station exposes a Superset / Grafana"
+    classification: Interne
+    retention: P5 - ecrase (batch)
+  - name: serving.station_hourly_usage
+    layer: serving
+    storage: postgres
+    pg_table: serving.station_hourly_usage
+    owner: Data Analytics (B) / Restitution (C)
+    description: "Occupation horaire par station exposee a Superset"
+    classification: Interne
+    retention: P5 - ecrase (batch)
+  - name: serving.predictions_latest
+    layer: serving
+    storage: postgres
+    pg_table: serving.predictions_latest
+    owner: Data Science (B) / Restitution (C)
+    description: "Predictions de disponibilite a t+30 min par borne (Superset / Grafana)"
+    classification: Interne
+    retention: P5 - ecrase a chaque scoring
+  - name: serving.model_metrics
+    layer: serving
+    storage: postgres
+    pg_table: serving.model_metrics
+    owner: Data Science (B)
+    description: "Metriques des modeles entraines (MLflow + reporting Superset)"
+    classification: Interne
+    retention: P4 - 12 mois
+  - name: serving.realtime_charger_status
+    layer: serving
+    storage: postgres
+    pg_table: serving.realtime_charger_status
+    owner: Data Engineering (A) / Restitution (C)
+    description: "Dernier etat temps reel de chaque borne (Grafana)"
+    classification: Interne
+    retention: P5 - ecrase en continu
+  - name: serving.realtime_kpi_minute
+    layer: serving
+    storage: postgres
+    pg_table: serving.realtime_kpi_minute
+    owner: Data Engineering (A) / Restitution (C)
+    description: "Series temporelles minute par minute (evenements, sessions, energie) pour Grafana"
+    classification: Interne
+    retention: P2 - 90 jours
+  - name: serving.reconciliation
+    layer: serving
+    storage: postgres
+    pg_table: serving.reconciliation
+    owner: Orchestration (C)
+    description: "Resultats de reconciliation Lambda exposes a Grafana"
+    classification: Interne
+    retention: P4 - 12 mois
+  - name: serving.quality_results
+    layer: serving
+    storage: postgres
+    pg_table: serving.quality_results
+    owner: Orchestration (C)
+    description: "Historique des controles Great Expectations (taux de reussite par suite)"
+    classification: Interne
+    retention: P4 - 12 mois
+  - name: serving.pipeline_health
+    layer: serving
+    storage: postgres
+    pg_table: serving.pipeline_health
+    owner: Orchestration (C)
+    description: "Journal d'observabilite des jobs batch et streaming (volumes, rejets, latence, statut)"
+    classification: Interne
+    retention: P4 - 12 mois

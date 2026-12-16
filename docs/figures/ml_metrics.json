@@ -1,0 +1,89 @@
+{
+  "champion_family": "gbt_classifier",
+  "champion_run_id": "a810e3e3999840b5b66c3eeaf6a48eac",
+  "champion_version": "2",
+  "threshold": 0.5,
+  "dataset_rows": 296772,
+  "split": {
+    "train": 207703,
+    "valid": 44410,
+    "test": 44659,
+    "cut_valid_slot_idx": 996300,
+    "cut_test_slot_idx": 997426
+  },
+  "models": {
+    "logistic_regression": {
+      "run_id": "bc98ee96d6204c99a2662bfbff783b27",
+      "fit_seconds": 4.78,
+      "valid": {
+        "auc_roc": 0.844278,
+        "auc_pr": 0.945094,
+        "accuracy": 0.879081,
+        "precision_available": 0.913355,
+        "recall_available": 0.939382,
+        "f1_available": 0.926186,
+        "unavailable_precision": 0.711058,
+        "unavailable_recall": 0.626024,
+        "unavailable_f1": 0.665837,
+        "test_rows": 44410,
+        "tp": 33690,
+        "tn": 5350,
+        "fp": 3196,
+        "fn": 2174
+      },
+      "test": {
+        "auc_roc": 0.845804,
+        "auc_pr": 0.948885,
+        "accuracy": 0.883562,
+        "precision_available": 0.918349,
+        "recall_available": 0.941329,
+        "f1_available": 0.929697,
+        "unavailable_precision": 0.703144,
+        "unavailable_recall": 0.624124,
+        "unavailable_f1": 0.661282,
+        "test_rows": 44659,
+        "tp": 34383,
+        "tn": 5076,
+        "fp": 3057,
+        "fn": 2143
+      }
+    },
+    "gbt_classifier": {
+      "run_id": "a810e3e3999840b5b66c3eeaf6a48eac",
+      "fit_seconds": 10.55,
+      "valid": {
+        "auc_roc": 0.865549,
+        "auc_pr": 0.952915,
+        "accuracy": 0.887525,
+        "precision_available": 0.91617,
+        "recall_available": 0.947412,
+        "f1_available": 0.931529,
+        "unavailable_precision": 0.742455,
+        "unavailable_recall": 0.636204,
+        "unavailable_f1": 0.685235,
+        "test_rows": 44410,
+        "tp": 33978,
+        "tn": 5437,
+        "fp": 3109,
+        "fn": 1886
+      },
+      "test": {
+        "auc_roc": 0.86745,
+        "auc_pr": 0.956353,
+        "accuracy": 0.893235,
+        "precision_available": 0.922022,
+        "recall_available": 0.949789,
+        "f1_available": 0.9357,
+        "unavailable_precision": 0.739229,
+        "unavailable_recall": 0.639248,
+        "unavailable_f1": 0.685613,
+        "test_rows": 44659,
+        "tp": 34692,
+        "tn": 5199,
+        "fp": 2934,
+        "fn": 1834
+      }
+    }
+  },
+  "trained_at": "2026-12-16T10:46:17.448885+00:00"
+}
